@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chem Safe | 실험실 5분 안전교육</title>
+  <style>
+    :root{
+      --gap:14px;
+      --radius:14px;
+      --bd:#e5e7eb;
+      --muted:#6b7280;
+    }
+    *{ box-sizing:border-box; }
+    body{
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, 'Noto Sans KR', Arial, sans-serif;
+      margin: 0; background:#fafafa; color:#111827;
+    }
+    main{ max-width: 880px; margin: 24px auto; padding: 16px;}
+    .card{
+      background:#fff; border:1px solid var(--bd); border-radius:var(--radius);
+      padding:20px; box-shadow:0 1px 2px rgba(0,0,0,.03);
+    }
+    .row{ display:flex; gap:var(--gap); align-items:center; }
+    .col{ display:flex; flex-direction:column; gap:var(--gap); }
+    h1{ font-size:24px; margin:0 0 8px 0;}
+    h2{ font-size:20px; margin:0 0 6px 0;}
+    label{ font-weight:600; }
+    input[type="text"], input[type="number"]{
+      padding:10px 12px; border:1px solid var(--bd); border-radius:10px; width:100%;
+    }
+    button{
+      padding:10px 16px; border-radius:10px; border:1px solid var(--bd);
+      background:#111827; color:#fff; cursor:pointer; transition: background-color 0.2s;
+    }
+    button:hover:not(:disabled) { background-color: #374151; }
+    button.secondary{ background:#fff; color:#111827; }
+    button.secondary:hover:not(:disabled) { background-color: #f3f4f6; }
+    button:disabled{ background:#9ca3af; color:white; cursor:not-allowed; }
+    .badge{ padding:2px 8px; border-radius:999px; border:1px solid var(--bd); color:#374151; font-size:12px;}
+    .center{ text-align:center; }
+    .muted{ color:var(--muted); }
+    hr{ border:none; border-top:1px solid var(--bd); margin: 12px 0; }
+    .grid-2{ display:grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+    .checkbox{ display:flex; gap:10px; align-items:flex-start; }
+    .checkbox input{ margin-top:4px; }
+    #player{ aspect-ratio: 16/9; width:100%; max-width:100%; background-color: #f0f0f0; border-radius: 10px;}
+    .notice{ padding:10px 12px; border-radius:10px; background:#fff7ed; border:1px solid #fed7aa; }
+    .success{ background:#ecfdf5; border:1px solid #a7f3d0; }
+  </style>
+</head>
+<body>
+  <main id="app"></main>
+
+  <!-- YouTube IFrame API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+
+  <script>
+  // =========================================================================
+  // [state.js] localStorage 래퍼 및 전역 상태
+  // =========================================================================
+  const DB = {
+    get(k, def=null){
+      try{
+        const v = localStorage.getItem(k);
+        return v ? JSON.parse(v) : def;
+      }catch(e){ return def; }
+    },
+    set(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
+  };
+
+  const ST = {
+    get student(){ return DB.get('student', { id:'', name:'' }); },
+    set student(v){ DB.set('student', v); },
+
+    get experiment(){
+      return DB.get('experiment', {
+        id:'EXP-BASIC',
+        title:'실험 안전교육',
+        videoId:'SrMkt0-I3Bw',
+        requiredSec: 180
+      });
+    },
+    set experiment(v){ DB.set('experiment', v); },
+
+    get checklist(){
+      return DB.get('checklist', [
+        '실험복을 올바르게 착용했나요?',
+        '보호안경을 착용했나요?',
+        '실험용 장갑을 착용했나요?',
+        '실험 기구가 파손되지 않았는지 확인했나요?',
+        '실험대 주변의 인화성 물질을 정리했나요?',
+        '시약 라벨과 농도를 정확히 확인했나요?',
+        '실험 순서를 사전에 충분히 숙지했나요?',
+        '응급 대처 방법(화상, 눈에 튐)을 알고 있나요?',
+        '폐액/폐시약 분리·처리 방법을 알고 있나요?'
+      ]);
+    },
+
+    greetings: [
+      '오늘도 안전한 실험!',
+      '정확하고 안전한 관찰이 시작입니다!',
+      '즐겁고, 안전한 화학실험 되세요!',
+      '미래 과학자의 기본 덕목은 안전! 화이팅!',
+      '안전, 안전, 안전! 파이팅!'
+    ],
+
+    get checkState() { return DB.get('checkState', []); },
+    set checkState(v) { DB.set('checkState', v); }
+  };
+
+  // =========================================================================
+  // [ui.js] DOM 요소 생성 헬퍼 함수
+  // =========================================================================
+  function el(tag, attrs={}, children=[]){
+    const e = document.createElement(tag);
+    for(const [k,v] of Object.entries(attrs)){
+      if(k==='class') e.className = v;
+      else if(k.startsWith('on')) e.addEventListener(k.slice(2).toLowerCase(), v);
+      else if(k==='html') e.innerHTML = v;
+      else if(typeof v === 'boolean'){ e[k] = v; }
+      else e.setAttribute(k, v);
+    }
+    (Array.isArray(children)? children: [children]).filter(Boolean).forEach(c=>{
+      if(typeof c === 'string') e.appendChild(document.createTextNode(c));
+      else e.appendChild(c);
+    });
+    return e;
+  }
+
+  // =========================================================================
+  // [router.js] 라우터 구현 (History API 대신 내부 상태 사용)
+  // =========================================================================
+  const Router = (()=>{
+    const routes = {};
+    let currentPath = '/'; // 내부 상태로 현재 경로 관리
+
+    function add(path, component){ routes[path]=component; }
+    function go(path){ currentPath = path; render(); }
+    function render(){
+      const view = routes[currentPath] || routes['/'];
+      const appContainer = document.getElementById('app');
+      if(!view || !appContainer){
+        appContainer.innerHTML = '<p>404 - Page Not Found</p>';
+        return;
+      }
+      appContainer.innerHTML = '';
+      appContainer.appendChild(view());
+    }
+    return { add, go, render };
+  })();
+
+  // =========================================================================
+  // [screens.js] 화면 컴포넌트들
+  // =========================================================================
+  let YTPlayer = null, timer=null, playedSec=0, ended=false;
+
+  function initPlayer(videoId, requiredSec, checkGate, played, endedEl) {
+    if (!window.YT || !window.YT.Player) {
+      setTimeout(() => initPlayer(videoId, requiredSec, checkGate, played, endedEl), 100);
+      return;
+    }
+    if (YTPlayer && typeof YTPlayer.destroy === 'function') {
+      try { YTPlayer.destroy(); } catch (e) { /* ignore */ }
+    }
+    YTPlayer = new YT.Player('player', {
+      videoId,
+      events: {
+        onStateChange(e){
+          if(e.data===YT.PlayerState.PLAYING){
+            if(!timer){
+              timer=setInterval(()=>{
+                playedSec++;
+                played.textContent = String(playedSec);
+                if (playedSec >= requiredSec && !ended) {
+                  ended = true;
+                  endedEl.textContent='✔';
+                  if(timer){ clearInterval(timer); timer=null; }
+                }
+                checkGate();
+              }, 1000);
+            }
+          } else {
+            if(timer && e.data !== YT.PlayerState.BUFFERING){
+              clearInterval(timer); timer=null;
+            }
+          }
+          if(e.data===YT.PlayerState.ENDED){
+            if (!ended) {
+              ended=true; endedEl.textContent='✔';
+              if(timer){ clearInterval(timer); timer=null; }
+            }
+            checkGate();
+          }
+        },
+        onError(e) {
+          console.error("YouTube Player Error:", e);
+          const playerDiv = document.getElementById('player');
+          if (playerDiv) {
+            playerDiv.innerHTML = '<div style="padding: 20px; background: #fee2e2; color: #dc2626; border-radius: 10px;">🚨 영상 로드 실패: YouTube ID를 확인하거나 네트워크 연결을 점검해주세요.</div>';
+          }
+        }
+      }
+    });
+  }
+
+  function showMessageBox(title, message, isError = false) {
+    const modal = el('div', {
+      style: 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; justify-content: center; align-items: center; z-index: 1000;'
+    }, [
+      el('div', { class: 'card col', style: 'width: 90%; max-width: 400px; gap: 15px;' }, [
+        el('h3', { style: `color: ${isError ? '#dc2626' : '#10b981'}; margin: 0;` }, title),
+        el('p', { style: 'margin: 0;' }, message),
+        el('button', { onclick: () => modal.remove() }, '확인')
+      ])
+    ]);
+    document.body.appendChild(modal);
+  }
+
+  function Screen1(){
+    const s = ST.student;
+    const idInput = el('input', { type:'text', placeholder:'예) 1101', value:s.id, 'aria-label':'학번 입력' });
+    const nameInput = el('input', { type:'text', placeholder:'예) 홍길동', value:s.name, 'aria-label':'이름 입력' });
+    const startBtn = el('button', { disabled:true }, '안전점검 시작하기 ▶');
+    const exitBtn = el('button', {
+      class:'secondary',
+      onClick(){
+        document.getElementById('app').innerHTML = el('div', {
+          class:'card col center', style:'height:200px; justify-content:center;'
+        }, ['앱이 종료되었습니다.']).outerHTML;
+      }
+    }, '◀ 앱 종료하기');
+
+    function validate(){
+      startBtn.disabled = !(idInput.value.trim() && nameInput.value.trim());
+    }
+    idInput.addEventListener('input', validate);
+    nameInput.addEventListener('input', validate);
+    validate();
+
+    startBtn.addEventListener('click', function(){
+      if (startBtn.disabled) return;
+      ST.student = { id: idInput.value.trim(), name: nameInput.value.trim() };
+      ST.checkState = ST.checklist.map(()=>false);
+      Router.go('/screen2');
+    });
+
+    return el('div', {}, [
+      el('div',{class:'card col'},[
+        el('h1',{},'Chem Safe'),
+        el('p',{class:'muted'},'학번과 이름을 입력하고 안전 점검을 시작하세요.'),
+        el('div',{class:'grid-2'},[
+          el('div',{},[el('label',{},'학번'), idInput]),
+          el('div',{},[el('label',{},'이름'), nameInput])
+        ]),
+        el('div',{class:'row', style:'gap:10px;'},[ startBtn, exitBtn ])
+      ])
+    ]);
+  }
+
+  function Screen2() {
+    let states = ST.checkState;
+    if (!Array.isArray(states) || states.length !== ST.checklist.length) {
+      states = ST.checklist.map(() => false);
+      ST.checkState = states;
+    }
+    const nextBtn = el('button', { disabled: true, onclick:() => Router.go('/screen3') }, '안전점검 완료했어요! ▶');
+    function validate() { nextBtn.disabled = !states.every(Boolean); }
+    const rows = ST.checklist.map((t, i) => el('label', { class: 'checkbox' }, [
+      el('input', {
+        type: 'checkbox',
+        checked: states[i],
+        onchange(e) { states[i] = e.target.checked; ST.checkState = states; validate(); }
+      }),
+      el('span', {}, t)
+    ]));
+    const backBtn = el('button', { class: 'secondary', onclick:() => Router.go('/') }, '◀ 뒤로가기');
+    validate();
+    return el('div', {}, [
+      el('div', { class: 'card col' }, [
+        el('h2', {}, '실험 전 필수! 체크리스트'),
+        el('div', { class: 'col' }, rows),
+        el('div', { class: 'row' }, [backBtn, nextBtn])
+      ])
+    ]);
+  }
+
+  function Screen3(){
+    const { title, videoId, requiredSec } = ST.experiment;
+    playedSec=0; ended=false;
+    if(timer){ clearInterval(timer); timer=null; }
+
+    const meta = el('div',{class:'muted'}, `요구 시청시간: ${requiredSec}초`);
+    const played = el('b',{},'0');
+    const endedEl = el('b',{},'✖');
+    const finishBtn = el('button', { disabled:true, onclick:() => Router.go('/screen4') }, '영상 다봤어요! ▶');
+    const backBtn = el('button', { class: 'secondary', onclick:() => Router.go('/screen2') }, '◀ 뒤로가기');
+    const player = el('div',{id:'player'});
+    function checkGate(){ finishBtn.disabled = !(ended && playedSec >= requiredSec); }
+    setTimeout(() => initPlayer(videoId, requiredSec, checkGate, played, endedEl), 0);
+
+    return el('div',{},[
+      el('div',{class:'card col'},[
+        el('h2',{},`안전 교육 영상 - ${title}`),
+        meta,
+        player,
+        el('div',{class:'row'},[
+          el('div',{},['누적 시청: ', played, '초']),
+          el('div',{},['영상 완료: ', endedEl])
+        ]),
+        el('div',{class:'row'},[ backBtn, finishBtn ]),
+        el('div',{class:'notice'},`영상이 끝나고 ${requiredSec}초 이상 시청해야 다음 단계로 이동합니다.`)
+      ])
+    ]);
+  }
+
+  function Screen4(){
+    const student = ST.student;
+    const greet = ST.greetings[Math.floor(Math.random()*ST.greetings.length)];
+
+    // =========================================================================
+    // 🚨 중요: 여기에 Google Form 사전 작성 URL과 필드 ID를 붙여넣으세요!
+    // =========================================================================
+    const FORM_ACTION_URL = "https://docs.google.com/forms/d/e/1FAIpQLSd7IunHp-5dDFNSZp2fVPAiTiCAza4fAczFf891ZwsOBuNXdg/formResponse";
+    const ENTRY_ID_ID = "entry.848257454";
+    const ENTRY_ID_NAME = "entry.155355444";
+    const ENTRY_ID_WATCHED = "entry.1833281834";
+    const ENTRY_ID_STATUS = "entry.2832021";
+
+    const detailedStatus = `[실험 정보] 교육명:${ST.experiment.title}, 요구시간:${ST.experiment.requiredSec}초, 실제시청:${playedSec}초, 영상완료:${ended?'O':'X'} | [체크리스트] ${ST.checklist.map((q, i) => `${i+1}:${ST.checkState[i]?'O':'X'}`).join(', ')}`;
+
+    function submit(){
+      if (FORM_ACTION_URL.includes('YOUR_FORM_ID')) {
+        showMessageBox('🚨 전송 설정 오류', 'Google Form URL이 설정되지 않았습니다. Screen4의 FORM_ACTION_URL 변수를 수정해주세요.', true);
+        return;
+      }
+      const params = new URLSearchParams();
+      params.append(ENTRY_ID_ID, student.id);
+      params.append(ENTRY_ID_NAME, student.name);
+      params.append(ENTRY_ID_WATCHED, playedSec);
+      params.append(ENTRY_ID_STATUS, detailedStatus);
+
+      const finalUrl = `${FORM_ACTION_URL}?${params.toString()}`;
+      window.open(finalUrl, '_blank');
+      showMessageBox('✅ 전송 페이지 열림', 'Google Form 제출 페이지가 새 탭으로 열렸습니다. 제출을 완료해야 기록이 저장됩니다.');
+    }
+
+    return el('div',{},[
+      el('div',{class:'card col'},[
+        el('h2',{},['👍 좋아요, ', student.name||'학생', '!']),
+        el('p',{class:'muted'}, greet),
+        el('div',{class:'grid-2'},[
+          el('div',{},[el('label',{},'학번'), el('input', { type:'text', value: student.id, disabled:true })]),
+          el('div',{},[el('label',{},'이름'), el('input', { type:'text', value: student.name, disabled:true })])
+        ]),
+        el('div', {class:'notice', style:'margin-top:10px;'}, '아래 버튼을 눌러 Google Form 제출 페이지로 이동한 후, 최종 제출을 완료해주세요.'),
+        el('div',{class:'row', style:'margin-top:10px;'},[
+          el('button', { onclick: submit }, 'Google Form으로 전송하기 ▶'),
+          el('button', { class:'secondary', onclick:() => Router.go('/')}, '◀ 홈으로 돌아가기')
+        ])
+      ])
+    ]);
+  }
+
+  // =========================================================================
+  // [app.js] 라우터 초기화 및 시작
+  // =========================================================================
+  Router.add('/', Screen1);
+  Router.add('/screen2', Screen2);
+  Router.add('/screen3', Screen3);
+  Router.add('/screen4', Screen4);
+  Router.render(); // 초기 화면 렌더링
+  </script>
+</body>
+</html>
